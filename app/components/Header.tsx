@@ -15,7 +15,7 @@ const navLinks = [
   { name: "Donate", path: "/donate" },
 ]
 
-export default function HeroSection() {
+export default function Header() {
   const [isScrolled, setIsScrolled] = useState(false)
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const pathname = usePathname()
@@ -30,10 +30,14 @@ export default function HeroSection() {
     return () => window.removeEventListener("scroll", handleScroll)
   }, [])
 
-  // Close mobile menu when route changes
-  useEffect(() => {
+  // Close the mobile menu when the route changes (including back/forward).
+  // Adjusting state during render avoids an extra effect pass:
+  // https://react.dev/reference/react/useState#storing-information-from-previous-renders
+  const [menuPathname, setMenuPathname] = useState(pathname)
+  if (menuPathname !== pathname) {
+    setMenuPathname(pathname)
     setIsMobileMenuOpen(false)
-  }, [pathname])
+  }
 
   return (
     <header

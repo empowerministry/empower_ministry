@@ -7,7 +7,20 @@ import Link from 'next/link'
 import { Button } from './ui/button'
 import Image from 'next/image'
 
-const projects = [
+type Project = {
+  id: number
+  title: string
+  category: string
+  description: string
+  longDescription: string
+  image: string
+  impact: string
+  location: string
+  /** External page for the project. When null, the modal points to /donate instead. */
+  link: string | null
+}
+
+const projects: Project[] = [
   {
     id: 1,
     title: 'Korean Camp Meetings',
@@ -17,7 +30,7 @@ const projects = [
     image: '/eckcm.jpg',
     impact: '1,000+ families served annually',
     location: 'Pennsylvania and California',
-    link: '#', // Add your link here
+    link: null,
   },
   {
     id: 2,
@@ -28,7 +41,7 @@ const projects = [
     image: '/AYP.ME.webp',
     impact: 'Developing',
     location: 'Nationwide',
-    link: '#', // Add your link here
+    link: null,
   },
   {
     id: 3,
@@ -39,12 +52,12 @@ const projects = [
     image: 'https://plus.unsplash.com/premium_photo-1715588660901-f559d25356e7?q=80&w=2070&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D',
     impact: 'Future leaders trained',
     location: 'Nationwide',
-    link: '#', // Add your link here
+    link: null,
   },
 ]
 
 export default function ProjectsSection() {
-  const [selectedProject, setSelectedProject] = useState<typeof projects[0] | null>(null)
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null)
 
   return (
     <section className="py-14 md:py-22 bg-white">
@@ -83,6 +96,7 @@ export default function ProjectsSection() {
                   src={project.image}
                   alt={project.title}
                   fill
+                  sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw"
                   className="object-cover transition-transform duration-700 group-hover:scale-110"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#1e3a5f]/80 via-transparent to-transparent" />
@@ -145,10 +159,12 @@ export default function ProjectsSection() {
                     src={selectedProject.image}
                     alt={selectedProject.title}
                     fill
+                    sizes="(min-width: 768px) 768px, 100vw"
                     className="object-cover"
                   />
                   <button
                     onClick={() => setSelectedProject(null)}
+                    aria-label="Close"
                     className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/90 flex items-center justify-center text-[#1e3a5f] hover:bg-white transition-colors"
                   >
                     <X className="w-5 h-5" />
@@ -179,11 +195,15 @@ export default function ProjectsSection() {
                     </div>
                   </div>
                   <div className="mt-8 flex gap-4">
-                    <Link href={selectedProject.link} target="_blank" rel="noopener noreferrer" className="flex-1">
-                      <Button className="w-full bg-[#c9a227] hover:bg-[#b8922a] text-white h-12 rounded-xl">
-                        Learn More / Support
-                      </Button>
-                    </Link>
+                    <Button asChild className="flex-1 bg-[#c9a227] hover:bg-[#b8922a] text-white h-12 rounded-xl">
+                      {selectedProject.link ? (
+                        <a href={selectedProject.link} target="_blank" rel="noopener noreferrer">
+                          Learn More
+                        </a>
+                      ) : (
+                        <Link href="/donate">Support This Work</Link>
+                      )}
+                    </Button>
                     <Button
                       variant="outline"
                       onClick={() => setSelectedProject(null)}

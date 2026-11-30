@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, Suspense } from 'react'
+import { useState, useEffect, useRef, Suspense } from 'react'
 import { motion } from 'framer-motion'
 import { loadStripe } from '@stripe/stripe-js'
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js'
@@ -11,25 +11,40 @@ import { Checkbox } from '../components/ui/checkbox'
 import { CreditCard, Lock, Heart, Calendar, Gift, Loader2, Check, ArrowRight, Users, BookOpen, Globe } from 'lucide-react'
 import { toast } from 'sonner'
 import Footer from '../components/Footer'
-import { useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 
 // Initialize Stripe
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!)
 
 const presetAmounts = [25, 50, 100, 250, 500, 1000]
 
+function DonationFootnote({ donationType }: { donationType: string }) {
+  return (
+    <p className="text-center text-sm text-gray-500 mt-4">
+      Your donation is tax-deductible. A receipt will be emailed to you.
+      {donationType === 'monthly' && (
+        <>
+          {' '}You can change or cancel your monthly gift at any time by emailing{' '}
+          <a href="mailto:contact@empowermg.org" className="underline hover:text-[#1e3a5f]">
+            contact@empowermg.org
+          </a>
+          .
+        </>
+      )}
+    </p>
+  )
+}
+
 // Payment Form Component (uses Stripe hooks)
 function PaymentForm({
   amount,
   donationType,
   formData,
-  isAnonymous,
   onSuccess
 }: {
   amount: number
   donationType: string
   formData: { firstName: string; lastName: string; email: string }
-  isAnonymous: boolean
   onSuccess: () => void
 }) {
   const stripe = useStripe()
@@ -132,15 +147,14 @@ function PaymentForm({
             </>
           )}
         </Button>
-        <p className="text-center text-sm text-gray-500 mt-4">
-          Your donation is tax-deductible. A receipt will be emailed to you.
-        </p>
+        <DonationFootnote donationType={donationType} />
       </div>
     </form>
   )
 }
 
 function DonateContent() {
+  const router = useRouter()
   const searchParams = useSearchParams()
   const [showForm, setShowForm] = useState(false)
   const [donationType, setDonationType] = useState('one-time')
@@ -150,6 +164,9 @@ function DonateContent() {
   const [isComplete, setIsComplete] = useState(false)
   const [clientSecret, setClientSecret] = useState<string | null>(null)
   const [isLoadingPayment, setIsLoadingPayment] = useState(false)
+  // The last unpaid monthly attempt this browser started. Sent back on the
+  // next attempt so the server can cancel it instead of leaving it behind.
+  const previousMonthlyAttempt = useRef<{ subscriptionId: string; clientSecret: string } | null>(null)
 
   const [formData, setFormData] = useState({
     firstName: '',
@@ -159,6 +176,14 @@ function DonateContent() {
   })
 
   const amount = customAmount ? parseFloat(customAmount) : selectedAmount
+
+  // Name and email are baked into the payment when it is created (receipt
+  // address, donor name), so editing them afterwards has to start a new one,
+  // the same way changing the amount does.
+  const updateDonorDetails = (changes: Partial<typeof formData>) => {
+    setFormData((current) => ({ ...current, ...changes }))
+    setClientSecret(null)
+  }
 
   // Returning from a Stripe redirect (e.g. 3-D Secure). Stripe sends the
   // donor back here whether the payment succeeded or failed, so never trust
@@ -260,13 +285,14 @@ function DonateContent() {
           email: formData.email,
           name: `${formData.firstName} ${formData.lastName}`,
           isAnonymous,
+          previousAttempt: previousMonthlyAttempt.current ?? undefined,
         }),
       })
 
       // Parse defensively — proxies and CDNs can return non-JSON bodies on
       // error pages, and we don't want a SyntaxError to swallow the
       // server's structured error message.
-      let data: { clientSecret?: string; error?: string } = {}
+      let data: { clientSecret?: string; subscriptionId?: string; error?: string } = {}
       try {
         data = await response.json()
       } catch {
@@ -280,6 +306,11 @@ function DonateContent() {
       }
 
       if (data.clientSecret) {
+        // Whatever attempt we sent has now been released (or was not ours to
+        // release); remember only the newest one.
+        previousMonthlyAttempt.current = data.subscriptionId
+          ? { subscriptionId: data.subscriptionId, clientSecret: data.clientSecret }
+          : null
         setClientSecret(data.clientSecret)
       } else {
         toast.error('Unexpected response from server')
@@ -330,7 +361,7 @@ function DonateContent() {
             A confirmation email will be sent to you shortly.
           </p>
           <Button
-            onClick={() => window.location.href = '/'}
+            onClick={() => router.push('/')}
             className="bg-[#1e3a5f] hover:bg-[#2a4a6f] text-white h-12 px-8 rounded-xl"
           >
             Return Home
@@ -592,7 +623,10 @@ function DonateContent() {
                   <Checkbox
                     id="anonymous"
                     checked={isAnonymous}
-                    onCheckedChange={(checked) => setIsAnonymous(checked === true)}
+                    onCheckedChange={(checked) => {
+                      setIsAnonymous(checked === true)
+                      setClientSecret(null)
+                    }}
                   />
                   <Label htmlFor="anonymous" className="text-sm text-gray-600 cursor-pointer">
                     Make this donation anonymous
@@ -601,37 +635,45 @@ function DonateContent() {
               </div>
               <div className="grid md:grid-cols-2 gap-4">
                 <div>
-                  <Label className="text-sm text-gray-600 mb-2 block">First Name *</Label>
+                  <Label htmlFor="donor-first-name" className="text-sm text-gray-600 mb-2 block">First Name *</Label>
                   <Input
+                    id="donor-first-name"
+                    autoComplete="given-name"
                     value={formData.firstName}
-                    onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
+                    onChange={(e) => updateDonorDetails({ firstName: e.target.value })}
                     className="h-12 rounded-xl border-gray-200"
                     required
                   />
                 </div>
                 <div>
-                  <Label className="text-sm text-gray-600 mb-2 block">Last Name *</Label>
+                  <Label htmlFor="donor-last-name" className="text-sm text-gray-600 mb-2 block">Last Name *</Label>
                   <Input
+                    id="donor-last-name"
+                    autoComplete="family-name"
                     value={formData.lastName}
-                    onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
+                    onChange={(e) => updateDonorDetails({ lastName: e.target.value })}
                     className="h-12 rounded-xl border-gray-200"
                     required
                   />
                 </div>
                 <div>
-                  <Label className="text-sm text-gray-600 mb-2 block">Email *</Label>
+                  <Label htmlFor="donor-email" className="text-sm text-gray-600 mb-2 block">Email *</Label>
                   <Input
+                    id="donor-email"
                     type="email"
+                    autoComplete="email"
                     value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    onChange={(e) => updateDonorDetails({ email: e.target.value })}
                     className="h-12 rounded-xl border-gray-200"
                     required
                   />
                 </div>
                 <div>
-                  <Label className="text-sm text-gray-600 mb-2 block">Phone (optional)</Label>
+                  <Label htmlFor="donor-phone" className="text-sm text-gray-600 mb-2 block">Phone (optional)</Label>
                   <Input
+                    id="donor-phone"
                     type="tel"
+                    autoComplete="tel"
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                     className="h-12 rounded-xl border-gray-200"
@@ -672,9 +714,7 @@ function DonateContent() {
                     </>
                   )}
                 </Button>
-                <p className="text-center text-sm text-gray-500 mt-4">
-                  Your donation is tax-deductible. A receipt will be emailed to you.
-                </p>
+                <DonationFootnote donationType={donationType} />
               </div>
             ) : stripeLoadFailed ? (
               <div className="p-8 bg-gray-50">
@@ -768,8 +808,10 @@ function DonateContent() {
                   amount={amount}
                   donationType={donationType}
                   formData={formData}
-                  isAnonymous={isAnonymous}
-                  onSuccess={() => setIsComplete(true)}
+                  onSuccess={() => {
+                    previousMonthlyAttempt.current = null
+                    setIsComplete(true)
+                  }}
                 />
               </Elements>
             )}

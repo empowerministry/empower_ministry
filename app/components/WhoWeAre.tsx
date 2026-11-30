@@ -43,7 +43,7 @@ export default function WhoWeAre() {
             </h2>
             <div className="w-16 h-0.5 bg-[#c9a227] mt-6 mb-8" />
             <p className="text-[#64748b] text-lg leading-relaxed mb-6">
-              Empower Ministry Group is a non-profit organization dedicated to revitalizing local ministries. We believe that true empowerment comes from community ownership and strategic partnerships to bring resources and innovation to your ministry's mission.
+              Empower Ministry Group is a non-profit organization dedicated to revitalizing local ministries. We believe that true empowerment comes from community ownership and strategic partnerships to bring resources and innovation to your ministry&apos;s mission.
             </p>
             <p className="text-[#64748b] leading-relaxed">
               Founded on the principles of service, integrity, and collaboration, we believe
