@@ -1,18 +1,19 @@
 import { NextResponse } from 'next/server'
 import Stripe from 'stripe'
+import {
+  EMAIL_RE,
+  NO_STORE_HEADERS,
+  createRateLimiter,
+  getClientIp,
+  isSameOrigin,
+} from '@/lib/request-guards'
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
-const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000 // 10 minutes
-const RATE_LIMIT_MAX_REQUESTS = 10
 const MONTHLY_PRODUCT_PURPOSE = 'monthly_donation'
 
-const NO_STORE_HEADERS = {
-  'Cache-Control': 'private, no-store',
-}
-
-// Per-instance sliding-window rate limiter. Pair with Vercel Firewall or
-// distributed storage (e.g. Upstash) for global enforcement across regions.
-const requestLog = new Map<string, number[]>()
+const isRateLimited = createRateLimiter({
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  maxRequests: 10,
+})
 
 let cachedMonthlyProductId: string | null = null
 
@@ -20,59 +21,6 @@ function getStripeClient(): Stripe | null {
   const secretKey = process.env.STRIPE_SECRET_KEY
   if (!secretKey) return null
   return new Stripe(secretKey)
-}
-
-function getClientIp(request: Request): string {
-  const forwarded = request.headers.get('x-forwarded-for')
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim()
-    if (first) return first
-  }
-  return request.headers.get('x-real-ip')?.trim() || 'unknown'
-}
-
-function isRateLimited(ip: string, now: number = Date.now()): { limited: boolean; retryAfterSeconds: number } {
-  const windowStart = now - RATE_LIMIT_WINDOW_MS
-  const recent = (requestLog.get(ip) ?? []).filter((ts) => ts > windowStart)
-
-  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
-    const oldest = recent[0] ?? now
-    const retryAfterSeconds = Math.max(1, Math.ceil((oldest + RATE_LIMIT_WINDOW_MS - now) / 1000))
-    requestLog.set(ip, recent)
-    return { limited: true, retryAfterSeconds }
-  }
-
-  recent.push(now)
-  requestLog.set(ip, recent)
-
-  // Periodically prune stale IPs to bound memory usage
-  if (requestLog.size > 1000) {
-    for (const [key, timestamps] of requestLog.entries()) {
-      if (timestamps.every((ts) => ts <= windowStart)) {
-        requestLog.delete(key)
-      }
-    }
-  }
-
-  return { limited: false, retryAfterSeconds: 0 }
-}
-
-function isSameOrigin(request: Request): boolean {
-  const origin = request.headers.get('origin')
-  if (!origin) return true
-
-  try {
-    const originHost = new URL(origin).host
-    const requestHost = request.headers.get('x-forwarded-host') || request.headers.get('host')
-    if (requestHost && originHost === requestHost) return true
-
-    const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL
-    if (configuredSiteUrl && originHost === new URL(configuredSiteUrl).host) return true
-
-    return false
-  } catch {
-    return false
-  }
 }
 
 async function getOrCreateMonthlyDonationProduct(stripe: Stripe): Promise<string> {
