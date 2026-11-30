@@ -2,14 +2,27 @@
 
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowRight, Users, Globe, BookOpen, Heart, Home as HomeIcon, Utensils, Calendar } from 'lucide-react'
+import { ArrowRight, Users, Globe, BookOpen, Calendar, type LucideIcon } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import Link from 'next/link'
+import Image from 'next/image'
 import Footer from '../components/Footer'
 
-const categories = ['All', 'Community', 'Education', 'International', 'Humanitarian', 'Event', 'Leadership Development']
+type Project = {
+  id: number
+  title: string
+  category: string
+  icon: LucideIcon
+  description: string
+  longDescription: string
+  image: string
+  impact: string
+  location: string
+  /** External page for the project. When null, the modal points to /donate instead. */
+  link: string | null
+}
 
-const projects = [
+const projects: Project[] = [
   {
     id: 1,
     title: 'East Coast Korean Camp Meeting',
@@ -19,8 +32,8 @@ const projects = [
     longDescription: 'East Coast Campmeeting is a week-long retreat that brings together Korean churches from across the eastern United States. The gathering provides a dedicated time for fellowship, shared activities, spiritual renewal, and biblical education. The purpose of the retreat is to strengthen community among believers on the East Coast and to deepen our collective relationship with God.',
     image: '/eckcm.jpg',
     impact: '1,000 participants annually',
-    location: 'University of Pittsburg at Johnstown, PA',
-    link: 'https://eckcm.com', // Add your link here
+    location: 'University of Pittsburgh at Johnstown, PA',
+    link: 'https://eckcm.com',
   },
   {
     id: 2,
@@ -32,7 +45,7 @@ const projects = [
     image: 'https://storage.googleapis.com/production-mydomaincom-v1-0-0/070/1762070/zTIthe1J/8dcb68546650402e9658c3d3de1436bf',
     impact: '1,000+ participants annually',
     location: 'Pacific Union College, CA',
-    link: 'https://wckcm.org', // Add your link here
+    link: 'https://wckcm.org',
   },
   {
     id: 3,
@@ -44,7 +57,7 @@ const projects = [
     image: 'https://images.unsplash.com/photo-1593113598332-cd288d649433?w=800&q=80',
     impact: 'Multiple Projects Annually',
     location: 'Nationwide',
-    link: '#', // Add your link here
+    link: null,
   },
   {
     id: 5,
@@ -56,7 +69,7 @@ const projects = [
     image: 'https://plus.unsplash.com/premium_photo-1715588660901-f559d25356e7?q=80&w=2070&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D',
     impact: 'Generations of leaders trained',
     location: 'Nationwide',
-    link: '#', // Add your link here
+    link: null,
   },
   {
     id: 6,
@@ -68,7 +81,7 @@ const projects = [
     image: 'https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?w=800&q=80',
     impact: 'Ongoing',
     location: 'Globally',
-    link: '#', // Add your link here
+    link: null,
   },
   // {
   //   id: 6,
@@ -113,17 +126,20 @@ const projects = [
     category: 'Leadership Development',
     icon: BookOpen,
     description: 'Matching young leaders\' passions with innovative ministry opportunities to create lasting impact.',
-    longDescription: 'We believe there are opportunities for innovation in ministry and communithy impact that can unlocked by bringing thought leaders, forward-thinking investors, and young changemakers together. Our Spiritual Innovation Lab identifies promising young leaders and equips them with the resources, mentorship, and funding needed to launch innovative ministry projects that address contemporary challenges in our communities.',
+    longDescription: 'We believe there are opportunities for innovation in ministry and community impact that can be unlocked by bringing thought leaders, forward-thinking investors, and young changemakers together. Our Spiritual Innovation Lab identifies promising young leaders and equips them with the resources, mentorship, and funding needed to launch innovative ministry projects that address contemporary challenges in our communities.',
     image: '/AYP.ME.webp',
     impact: 'Unlocking Possibilities',
     location: 'Nationwide',
-    link: '#',
+    link: null,
   },
 ]
 
+// Only offer filters that have at least one project behind them.
+const categories = ['All', ...Array.from(new Set(projects.map((p) => p.category)))]
+
 export default function Projects() {
   const [activeCategory, setActiveCategory] = useState('All')
-  const [selectedProject, setSelectedProject] = useState<typeof projects[0] | null>(null)
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null)
 
   const filteredProjects = activeCategory === 'All'
     ? projects
@@ -201,10 +217,12 @@ export default function Projects() {
                   >
                     <div className="bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-500 border border-gray-100">
                       <div className="relative aspect-[16/10] overflow-hidden">
-                        <img
+                        <Image
                           src={project.image}
                           alt={project.title}
-                          className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
+                          fill
+                          sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw"
+                          className="object-cover transition-transform duration-700 group-hover:scale-110"
                         />
 
                         <div className="absolute inset-0 bg-gradient-to-t from-[#1e3a5f]/60 to-transparent" />
@@ -262,13 +280,16 @@ export default function Projects() {
               onClick={(e) => e.stopPropagation()}
             >
               <div className="relative aspect-video">
-                <img
+                <Image
                   src={selectedProject.image}
                   alt={selectedProject.title}
-                  className="w-full h-full object-cover"
+                  fill
+                  sizes="(min-width: 768px) 768px, 100vw"
+                  className="object-cover"
                 />
                 <button
                   onClick={() => setSelectedProject(null)}
+                  aria-label="Close"
                   className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/90 flex items-center justify-center text-[#1e3a5f] hover:bg-white transition-colors"
                 >
                   ×
@@ -299,11 +320,15 @@ export default function Projects() {
                   </div>
                 </div>
                 <div className="mt-8 flex gap-4">
-                  <Link href={selectedProject.link} target="_blank" rel="noopener noreferrer" className="flex-1">
-                    <Button className="w-full bg-[#c9a227] hover:bg-[#b8922a] text-white h-12 rounded-xl">
-                      Learn More / Support
-                    </Button>
-                  </Link>
+                  <Button asChild className="flex-1 bg-[#c9a227] hover:bg-[#b8922a] text-white h-12 rounded-xl">
+                    {selectedProject.link ? (
+                      <a href={selectedProject.link} target="_blank" rel="noopener noreferrer">
+                        Learn More
+                      </a>
+                    ) : (
+                      <Link href="/donate">Support This Work</Link>
+                    )}
+                  </Button>
                   <Button
                     variant="outline"
                     onClick={() => setSelectedProject(null)}

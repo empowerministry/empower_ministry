@@ -23,6 +23,48 @@ function getStripeClient(): Stripe | null {
   return new Stripe(secretKey)
 }
 
+type InvoiceWithConfirmationSecret = Stripe.Invoice & {
+  confirmation_secret: { client_secret: string; type: string } | null
+}
+
+// A donor who goes back and changes the amount or their details starts a new
+// monthly attempt. Without cleanup, every attempt leaves another Customer and
+// another incomplete Subscription in Stripe.
+//
+// The browser sends back the id and client secret of its own previous attempt.
+// Knowing the client secret proves the caller created that attempt, so it is
+// safe to cancel it and reuse its Customer. We never look customers up by
+// email: this endpoint is unauthenticated, and attaching a stranger's request
+// to an existing Customer could expose that Customer's saved payment methods.
+//
+// Returns the Customer id to reuse, or null to create a fresh one. Any
+// failure here falls back to null so it can never block a donation.
+async function releasePreviousAttempt(stripe: Stripe, previous: unknown): Promise<string | null> {
+  if (!previous || typeof previous !== 'object') return null
+  const { subscriptionId, clientSecret } = previous as Record<string, unknown>
+  if (typeof subscriptionId !== 'string' || !/^sub_[A-Za-z0-9]{1,64}$/.test(subscriptionId)) return null
+  if (typeof clientSecret !== 'string' || clientSecret.length < 20 || clientSecret.length > 300) return null
+
+  try {
+    const subscription = await stripe.subscriptions.retrieve(subscriptionId, {
+      expand: ['latest_invoice.confirmation_secret'],
+    })
+    // Only ever touch an attempt that was never paid.
+    if (subscription.status !== 'incomplete') return null
+
+    const invoice = subscription.latest_invoice
+    if (typeof invoice !== 'object' || invoice === null) return null
+    const expectedSecret = (invoice as InvoiceWithConfirmationSecret).confirmation_secret?.client_secret
+    if (!expectedSecret || expectedSecret !== clientSecret) return null
+
+    await stripe.subscriptions.cancel(subscription.id)
+    return typeof subscription.customer === 'string' ? subscription.customer : subscription.customer.id
+  } catch (error) {
+    console.warn('Could not release previous monthly attempt; creating a new customer:', error)
+    return null
+  }
+}
+
 async function getOrCreateMonthlyDonationProduct(stripe: Stripe): Promise<string> {
   if (process.env.STRIPE_MONTHLY_DONATION_PRODUCT_ID) {
     return process.env.STRIPE_MONTHLY_DONATION_PRODUCT_ID
@@ -144,18 +186,36 @@ export async function POST(request: Request) {
       // For recurring donations, use the incomplete-subscription pattern so
       // the donor can confirm payment via the embedded Payment Element on
       // our own page (no Checkout redirect).
-      const customer = await stripe.customers.create({
-        email,
-        name: isAnonymous ? undefined : name,
-        metadata: { isAnonymous: isAnonymous ? 'true' : 'false' },
-      })
+      const customerMetadata = { isAnonymous: isAnonymous ? 'true' : 'false' }
+      let customerId = await releasePreviousAttempt(stripe, payload.previousAttempt)
+      if (customerId) {
+        try {
+          // The donor may have edited their details since the last attempt.
+          await stripe.customers.update(customerId, {
+            email,
+            name: isAnonymous ? '' : name,
+            metadata: customerMetadata,
+          })
+        } catch (error) {
+          console.warn('Could not update reused customer; creating a new one:', error)
+          customerId = null
+        }
+      }
+      if (!customerId) {
+        const customer = await stripe.customers.create({
+          email,
+          name: isAnonymous ? undefined : name,
+          metadata: customerMetadata,
+        })
+        customerId = customer.id
+      }
 
       // Reuse a single Stripe Product for all monthly donations instead of
       // creating a new Product per request.
       const productId = await getOrCreateMonthlyDonationProduct(stripe)
 
       const subscription = await stripe.subscriptions.create({
-        customer: customer.id,
+        customer: customerId,
         items: [
           {
             price_data: {
@@ -190,9 +250,7 @@ export async function POST(request: Request) {
         )
       }
 
-      const invoice = subscription.latest_invoice as Stripe.Invoice & {
-        confirmation_secret: { client_secret: string; type: string } | null
-      }
+      const invoice = subscription.latest_invoice as InvoiceWithConfirmationSecret
       const clientSecret = invoice.confirmation_secret?.client_secret ?? null
 
       if (!clientSecret) {

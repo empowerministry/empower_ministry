@@ -15,17 +15,21 @@ export function getClientIp(request: Request): string {
   return request.headers.get('x-real-ip')?.trim() || 'unknown'
 }
 
+// Browsers send an Origin header on every POST made with fetch, including
+// same-origin ones, so a request with neither Origin nor Referer did not come
+// from our pages. This only filters out unsophisticated scripts (headers can
+// be forged); the rate limiter and Stripe Radar are the real defences.
 export function isSameOrigin(request: Request): boolean {
-  const origin = request.headers.get('origin')
-  if (!origin) return true
+  const source = request.headers.get('origin') || request.headers.get('referer')
+  if (!source) return false
 
   try {
-    const originHost = new URL(origin).host
+    const sourceHost = new URL(source).host
     const requestHost = request.headers.get('x-forwarded-host') || request.headers.get('host')
-    if (requestHost && originHost === requestHost) return true
+    if (requestHost && sourceHost === requestHost) return true
 
-    const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL
-    if (configuredSiteUrl && originHost === new URL(configuredSiteUrl).host) return true
+    const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_BASE_URL
+    if (configuredSiteUrl && sourceHost === new URL(configuredSiteUrl).host) return true
 
     return false
   } catch {
