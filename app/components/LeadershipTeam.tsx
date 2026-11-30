@@ -7,26 +7,17 @@ const leaders = [
   {
     name: 'D. David Kim',
     role: 'Executive Director',
-    bio: 'With over 25 years in ministry leadership, David founded Empower Ministry Group to bridge the gap between vision and resources.',
     image: '/david.jpg',
   },
   {
     name: 'Chin H. Kim',
     role: 'Finance Director',
-    bio: 'Sarah brings 15 years of non-profit management experience, ensuring our programs run smoothly and effectively.',
     image: '/chin.jpg',
   },
   {
     name: 'Paul Jeon',
     role: 'Director of Operations',
-    bio: 'Michael leads our community initiatives, building bridges between churches and the communities they serve.',
     image: '/paul.jpg',
-  },
-  {
-    name: 'Danny Kim',
-    role: 'Strategic Consultant/CEO QuestX',
-    bio: 'Rachel oversees our youth leadership and training programs, nurturing the next generation of ministry leaders.',
-    image: '/danny.jpg',
   },
 ]
 
@@ -56,7 +47,7 @@ export default function LeadershipTeam() {
         </motion.div>
 
         {/* Team Grid */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-8 md:gap-12">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-8 md:gap-12 max-w-4xl mx-auto">
           {leaders.map((leader, index) => (
             <motion.div
               key={leader.name}
@@ -71,6 +62,7 @@ export default function LeadershipTeam() {
                   src={leader.image}
                   alt={leader.name}
                   fill
+                  sizes="(min-width: 768px) 160px, 128px"
                   className="object-cover rounded-full border-4 border-white shadow-lg"
                 />
               </div>
