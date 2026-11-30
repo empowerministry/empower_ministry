@@ -88,17 +88,24 @@ npm install
 
 3. Set up environment variables:
 
-Create a `.env.local` file in the root directory and add your Resend API key:
+Create a `.env.local` file in the root directory:
 
 ```env
+# Donations (Stripe)
+STRIPE_SECRET_KEY=sk_test_...
+NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
+
+# Contact form (Resend)
 RESEND_API_KEY=your_resend_api_key_here
+# Optional overrides. Defaults are shown.
+# CONTACT_TO_EMAIL=contact@empowermg.org
+# CONTACT_FROM_EMAIL="Empower Ministry Group Website <website@empowermg.org>"
 ```
 
-To get a Resend API key:
-- Sign up at [resend.com](https://resend.com)
-- Go to API Keys section
-- Create a new API key
-- Update the `from` email in `app/api/contact/route.ts` with your verified domain
+The contact form (`app/api/contact/route.ts`) sends through [Resend](https://resend.com):
+- Create an API key in the Resend dashboard and set `RESEND_API_KEY`
+- Verify the `empowermg.org` domain in Resend, or set `CONTACT_FROM_EMAIL` to an address on a domain you have verified
+- Without `RESEND_API_KEY` the form shows an error instead of sending
 
 4. Run the development server:
 ```bash
@@ -155,7 +162,7 @@ from: 'Your Name <noreply@yourdomain.com>'
 
 1. Push your code to GitHub
 2. Import your repository on [Vercel](https://vercel.com)
-3. Add your `RESEND_API_KEY` environment variable in Vercel project settings
+3. Add `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` and `RESEND_API_KEY` in Vercel project settings
 4. Deploy!
 
 ### Other Platforms

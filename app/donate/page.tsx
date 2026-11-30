@@ -48,12 +48,13 @@ function PaymentForm({
     setErrorMessage(null)
 
     // redirect: 'if_required' keeps the donor on this page when no 3DS step
-    // is needed. 3DS-required cards still redirect to return_url and the
-    // existing useEffect on ?success=true handles the return.
+    // is needed. 3DS-required cards still redirect to return_url, where
+    // Stripe appends ?payment_intent_client_secret=... and DonateContent
+    // looks up the real payment status before showing any result.
     const { error, paymentIntent } = await stripe.confirmPayment({
       elements,
       confirmParams: {
-        return_url: `${window.location.origin}/donate?success=true`,
+        return_url: `${window.location.origin}/donate`,
         payment_method_data: {
           billing_details: {
             name: `${formData.firstName} ${formData.lastName}`,
@@ -159,16 +160,55 @@ function DonateContent() {
 
   const amount = customAmount ? parseFloat(customAmount) : selectedAmount
 
-  // Check for success/canceled status from Stripe redirect
+  // Returning from a Stripe redirect (e.g. 3-D Secure). Stripe sends the
+  // donor back here whether the payment succeeded or failed, so never trust
+  // the URL alone: fetch the PaymentIntent and act on its real status.
+  const returnClientSecret = searchParams.get('payment_intent_client_secret')
+  const [checkedClientSecret, setCheckedClientSecret] = useState<string | null>(null)
+  const isVerifyingReturn = returnClientSecret !== null && checkedClientSecret !== returnClientSecret
+  // Shown as a banner that stays on the page: a toast is too easy to miss
+  // for "your payment did not go through".
+  const [returnNotice, setReturnNotice] = useState<string | null>(null)
+
   useEffect(() => {
-    if (searchParams.get('success') === 'true') {
-      setIsComplete(true)
-      toast.success('Thank you for your generous donation!')
+    if (!returnClientSecret) return
+    let cancelled = false
+
+    const verify = async () => {
+      try {
+        const stripe = await stripePromise
+        if (cancelled) return
+        if (!stripe) throw new Error('Stripe.js failed to load')
+
+        const { paymentIntent, error } = await stripe.retrievePaymentIntent(returnClientSecret)
+        if (cancelled) return
+        if (error || !paymentIntent) throw new Error(error?.message || 'PaymentIntent not found')
+
+        // 'succeeded' = payment cleared.
+        // 'processing' = async method (e.g. ACH); Stripe settles in background.
+        if (paymentIntent.status === 'succeeded' || paymentIntent.status === 'processing') {
+          setIsComplete(true)
+          toast.success('Thank you for your generous donation!')
+        } else {
+          // e.g. 'requires_payment_method' after a failed or abandoned 3DS step.
+          setShowForm(true)
+          setReturnNotice('Your payment was not completed and you have not been charged. Please try again.')
+        }
+      } catch (err) {
+        if (cancelled) return
+        console.error('Could not verify payment after redirect:', err)
+        setReturnNotice(
+          'We could not confirm whether your payment went through. Please check your email for a receipt before trying again, or contact us.'
+        )
+      }
+      setCheckedClientSecret(returnClientSecret)
     }
-    if (searchParams.get('canceled') === 'true') {
-      toast.error('Payment was canceled. Please try again.')
+
+    verify()
+    return () => {
+      cancelled = true
     }
-  }, [searchParams])
+  }, [returnClientSecret])
 
   // Watchdog: if we have a clientSecret but the Element does not visibly
   // mount within 5s (e.g. ad-blocker, network failure, Stripe.js blocked),
@@ -257,6 +297,17 @@ function DonateContent() {
     setIsLoadingPayment(false)
   }
 
+  if (isVerifyingReturn) {
+    return (
+      <div className="min-h-screen bg-[#faf8f5] flex items-center justify-center px-6 pt-20">
+        <div className="text-center" role="status">
+          <Loader2 className="w-8 h-8 animate-spin text-[#c9a227] mx-auto mb-4" />
+          <p className="text-[#64748b]">Confirming your donation…</p>
+        </div>
+      </div>
+    )
+  }
+
   if (isComplete) {
     return (
       <div className="min-h-screen bg-[#faf8f5] flex items-center justify-center px-6 pt-20">
@@ -315,6 +366,14 @@ function DonateContent() {
           </motion.div>
         </div>
       </section>
+
+      {returnNotice && (
+        <div className="max-w-4xl mx-auto px-6 pt-8">
+          <div role="alert" className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm">
+            {returnNotice}
+          </div>
+        </div>
+      )}
 
       {/* Impact Message */}
       <section className="py-16 md:py-20 bg-white border-b border-gray-100">

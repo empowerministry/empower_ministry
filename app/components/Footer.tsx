@@ -8,12 +8,14 @@ import { Textarea } from './ui/textarea'
 import { MapPin, Phone, Send, Mail, Facebook, Instagram, Youtube, Loader2 } from 'lucide-react'
 import Link from 'next/link'
 import Image from 'next/image'
+import { toast } from 'sonner'
 
 export default function Footer() {
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     message: '',
+    website: '', // honeypot: hidden from visitors, left empty by real people
   })
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isSubmitted, setIsSubmitted] = useState(false)
@@ -29,27 +31,32 @@ export default function Footer() {
         body: JSON.stringify(formData),
       })
 
-      const data = await res.json()
+      // Parse defensively: an error page from a proxy or CDN is not JSON.
+      let data: { error?: string } = {}
+      try {
+        data = await res.json()
+      } catch {
+        // leave data empty and fall through to the generic message
+      }
 
       if (!res.ok) {
-        console.error("API error:", data)
-        alert(`Error: ${data.error || 'Failed to send message'}`)
+        console.error("Contact form error:", res.status, data)
+        toast.error(data.error || 'We could not send your message. Please try again.')
         setIsSubmitting(false)
         return
       }
 
       // success!
-      setFormData({ name: "", email: "", message: "" })
+      setFormData({ name: "", email: "", message: "", website: "" })
       setIsSubmitting(false)
       setIsSubmitted(true)
 
     } catch (err) {
       console.error("Request failed:", err)
-      alert('Failed to send message. Please try again.')
+      toast.error('We could not send your message. Please try again.')
       setIsSubmitting(false)
     }
   }
-
 
   return (
     <footer className="bg-[#1e3a5f]">
@@ -68,12 +75,12 @@ export default function Footer() {
                 Get In Touch
               </span>
               <h2 className="text-3xl md:text-4xl lg:text-5xl font-light text-white mt-4">
-                Let's Start a <span className="font-semibold">Conversation</span>
+                Let&apos;s Start a <span className="font-semibold">Conversation</span>
               </h2>
               <div className="w-16 h-0.5 bg-[#c9a227] mt-6 mb-8" />
               <p className="text-white/70 leading-relaxed mb-10">
                 Whether you have questions about our programs, want to partner with us,
-                or need support for your ministry, we're here to help.
+                or need support for your ministry, we&apos;re here to help.
               </p>
 
               <div className="space-y-6">
@@ -134,9 +141,24 @@ export default function Footer() {
                   <h3 className="text-white text-xl font-semibold mb-6">Send Us a Message</h3>
 
                   <div className="space-y-5">
+                    {/* Honeypot field: off-screen and skipped by keyboard and screen readers */}
+                    <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+                      <label>
+                        Leave this field empty
+                        <input
+                          type="text"
+                          name="website"
+                          tabIndex={-1}
+                          autoComplete="off"
+                          value={formData.website}
+                          onChange={(e) => setFormData({ ...formData, website: e.target.value })}
+                        />
+                      </label>
+                    </div>
                     <div>
                       <Input
                         placeholder="Your Name"
+                        maxLength={120}
                         value={formData.name}
                         onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                         className="bg-white/10 border-white/20 text-white placeholder:text-white/50 h-12 rounded-xl focus:border-[#c9a227] focus:ring-[#c9a227]"
@@ -156,6 +178,7 @@ export default function Footer() {
                     <div>
                       <Textarea
                         placeholder="Your Message"
+                        maxLength={5000}
                         value={formData.message}
                         onChange={(e) => setFormData({ ...formData, message: e.target.value })}
                         className="bg-white/10 border-white/20 text-white placeholder:text-white/50 rounded-xl min-h-[140px] focus:border-[#c9a227] focus:ring-[#c9a227]"
